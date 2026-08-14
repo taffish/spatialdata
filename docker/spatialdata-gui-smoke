@@ -1,0 +1,123 @@
+#!/bin/sh
+set -eu
+
+mode="${1:-}"
+
+gui() {
+    tmp="/tmp/taf-spatialdata-gui-$$"
+    mkdir -p "$tmp"
+    pid=
+    trap 'test -z "$pid" || kill "$pid" 2>/dev/null || true; rm -rf "$tmp"' 0 1 2 3
+    python "$SPATIALDATA_TESTDATA/spatialdata_smoke.py" fixture "$tmp/data.zarr"
+    spatialdata-gui --bind-address 127.0.0.1 \
+      --port 5817 --vnc-port 5917 --display :17 --geometry 800x600 \
+      --host-port 8765 --title 'SpatialData smoke GUI' --auto-add-first \
+      --startup-timeout 90 -- "$tmp/data.zarr" >"$tmp/session.log" 2>&1 &
+    pid=$!
+    i=0
+    until grep -F 'SpatialData GUI is starting.' "$tmp/session.log" >/dev/null; do
+        kill -0 "$pid" 2>/dev/null || {
+            cat "$tmp/session.log" >&2
+            exit 1
+        }
+        i=$((i + 1))
+        [ "$i" -lt 3 ] || {
+            echo 'SpatialData GUI starting marker was not visible within 3 seconds' >&2
+            cat "$tmp/session.log" >&2
+            exit 1
+        }
+        sleep 1
+    done
+    grep -F 'http://127.0.0.1:8765/vnc.html?autoconnect=1&resize=scale' \
+      "$tmp/session.log" >/dev/null
+    grep -F 'ssh -N -L 8765:127.0.0.1:8765 user@server' \
+      "$tmp/session.log" >/dev/null
+    grep -F 'Press Ctrl-C to stop this GUI session.' "$tmp/session.log" >/dev/null
+    grep -F 'Internal session logs:' "$tmp/session.log" >/dev/null
+    i=0
+    until curl -fsS http://127.0.0.1:5817/vnc.html >/dev/null 2>&1 \
+      && grep -F 'SpatialData GUI is ready.' "$tmp/session.log" >/dev/null; do
+        kill -0 "$pid" 2>/dev/null || {
+            cat "$tmp/session.log" >&2
+            exit 1
+        }
+        i=$((i + 1))
+        [ "$i" -lt 120 ] || {
+            cat "$tmp/session.log" >&2
+            exit 1
+        }
+        sleep 1
+    done
+    starting_line="$(grep -n -m 1 -F 'SpatialData GUI is starting.' \
+      "$tmp/session.log" | cut -d: -f1)"
+    ready_line="$(grep -n -m 1 -F 'SpatialData GUI is ready.' \
+      "$tmp/session.log" | cut -d: -f1)"
+    [ "$starting_line" -lt "$ready_line" ]
+    kill -TERM "$pid"
+    status=0
+    wait "$pid" || status=$?
+    pid=
+    test "$status" -eq 143
+    grep -F 'Stopping SpatialData GUI (TERM).' "$tmp/session.log" >/dev/null
+    test ! -S /tmp/.X11-unix/X17
+}
+
+gui_interrupt() {
+    tmp="/tmp/taf-spatialdata-gui-interrupt-$$"
+    trap 'rm -rf "$tmp"' 0 1 2 3
+    mkdir -p "$tmp/bin"
+    cat >"$tmp/bin/curl" <<'EOF'
+#!/bin/sh
+sleep 30
+exit 1
+EOF
+    chmod 0755 "$tmp/bin/curl"
+    status=0
+    PATH="$tmp/bin:$PATH" timeout --preserve-status --signal=INT --kill-after=5 2 \
+      spatialdata-gui --demo --bind-address 127.0.0.1 \
+        --port 5819 --vnc-port 5919 --display :19 --geometry 800x600 \
+        --startup-timeout 90 >"$tmp/session.log" 2>&1 || status=$?
+    test "$status" -eq 130
+    grep -F 'SpatialData GUI is starting.' "$tmp/session.log" >/dev/null
+    ! grep -F 'SpatialData GUI is ready.' "$tmp/session.log" >/dev/null
+    grep -F 'Stopping SpatialData GUI (Ctrl-C).' "$tmp/session.log" >/dev/null
+    test ! -S /tmp/.X11-unix/X19
+}
+
+errors() {
+    tmp="/tmp/taf-spatialdata-gui-errors-$$"
+    trap 'rm -rf "$tmp"' 0 1 2 3
+    mkdir -p "$tmp"
+    status=0
+    spatialdata-gui >"$tmp/missing.log" 2>&1 || status=$?
+    test "$status" -eq 2
+    grep -F 'provide PATH.zarr or use --demo' "$tmp/missing.log" >/dev/null
+    grep -F 'Create a store first with SpatialData.write(PATH)' "$tmp/missing.log" >/dev/null
+    status=0
+    spatialdata-gui --geometry invalid --demo >"$tmp/geometry.log" 2>&1 || status=$?
+    test "$status" -eq 2
+    grep -F 'must look like 1440x900' "$tmp/geometry.log" >/dev/null
+    status=0
+    spatialdata-gui --port 0 --demo >"$tmp/port-zero.log" 2>&1 || status=$?
+    test "$status" -eq 2
+    grep -F -- '--port must be a positive integer' "$tmp/port-zero.log" >/dev/null
+    status=0
+    spatialdata-gui --port 65536 --demo >"$tmp/port-range.log" 2>&1 || status=$?
+    test "$status" -eq 2
+    grep -F -- '--port must be at most 65535' "$tmp/port-range.log" >/dev/null
+    status=0
+    spatialdata-gui --demo -- /tmp/not-used >"$tmp/demo-path.log" 2>&1 || status=$?
+    test "$status" -eq 2
+    grep -F -- '--demo cannot be combined with PATH.zarr' "$tmp/demo-path.log" >/dev/null
+    status=0
+    spatialdata-gui /tmp/not-a-spatialdata-store >"$tmp/path.log" 2>&1 || status=$?
+    test "$status" -eq 2
+    grep -F 'SpatialData Zarr directory does not exist' "$tmp/path.log" >/dev/null
+}
+
+case "$mode" in
+    gui) gui ;;
+    gui-interrupt) gui_interrupt ;;
+    errors) errors ;;
+    *) echo 'usage: spatialdata-gui-smoke {gui|gui-interrupt|errors}' >&2; exit 2 ;;
+esac

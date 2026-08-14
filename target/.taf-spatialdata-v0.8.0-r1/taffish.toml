@@ -1,0 +1,49 @@
+[package]
+name = "spatialdata"
+kind = "tool"
+version = "0.8.0"
+release = 1
+license = "Apache-2.0"
+main = "src/main.taf"
+
+[repository]
+url = "https://github.com/taffish/spatialdata"
+
+[command]
+name = "taf-spatialdata"
+
+[runtime]
+pipe = true
+command_mode = true
+
+[container]
+image = "ghcr.io/taffish/spatialdata:0.8.0-r1"
+dockerfile = "docker/Dockerfile"
+build_platforms = "linux/amd64,linux/arm64"
+
+[meta]
+domain = "bio"
+categories = ["spatial-omics", "data-model", "Python", "scverse", "OME-NGFF", "visualization"]
+keywords = ["SpatialData", "spatial omics", "OME-NGFF", "Zarr", "napari", "napari-spatialdata", "spatialdata-io", "spatialdata-plot", "noVNC", "images", "labels", "points", "shapes", "tables"]
+description = "SpatialData 0.8.0 Python runtime, upstream peek CLI, official IO/plot extensions, and browser-accessible napari-spatialdata GUI for multimodal spatial omics data."
+
+[upstream]
+name = "SpatialData"
+type = "github"
+repo = "scverse/spatialdata"
+homepage = "https://spatialdata.scverse.org/en/stable/"
+repository = "https://github.com/scverse/spatialdata"
+release_url = "https://github.com/scverse/spatialdata/releases/tag/v0.8.0"
+downloads = "https://files.pythonhosted.org/packages/cf/08/f5cac3e58d1bb092bfb6015104e6cce925bbe10a2cae44428c790d4e5d06/spatialdata-0.8.0-py3-none-any.whl; https://files.pythonhosted.org/packages/58/fd/15f846a84291dbd8d51c9c1f81bdf161e436821a8ad927988466261987f5/napari-0.8.0-py3-none-any.whl; https://files.pythonhosted.org/packages/ff/20/4540041606153fa65f19a3a50626e1b8d31a0524856045096d3dc2695ac8/napari_spatialdata-0.7.2-py3-none-any.whl; https://files.pythonhosted.org/packages/c9/81/6a081a0db19b9bde838cbed6d46f3e3e540da6673d6c50469287a3719775/spatialdata_io-0.7.1-py3-none-any.whl; https://files.pythonhosted.org/packages/c8/0e/d73bd255a6e530c181f38c1258de4e5888d8b2b58b7d316f4fd9b38ca269/spatialdata_plot-0.4.1-py3-none-any.whl; https://github.com/novnc/noVNC/archive/refs/tags/v1.7.0.tar.gz; https://github.com/scverse/spatialdata/archive/refs/tags/v0.8.0.tar.gz"
+version = "0.8.0"
+license = "BSD-3-Clause"
+citation = "Marconato et al. SpatialData: an open and universal data framework for spatial omics. Nature Methods 21, 58-62 (2024)."
+doi = "10.1038/s41592-024-02212-x"
+watch = "tags"
+strip_prefix = "v"
+
+[smoke]
+backend = "docker"
+timeout = 900
+exist = ["python", "python3", "pip", "bash", "sh", "spatialdata-gui", "spatialdata-gui-launcher", "spatialdata-gui-smoke", "Xvfb", "xvfb-run", "x11vnc", "websockify", "twm", "dbus-run-session", "dbus-daemon", "xdotool", "curl", "timeout", "ldd"]
+test = ["python -m pip check && python /opt/spatialdata/share/testdata/spatialdata_smoke.py identity | grep -Fx 'spatialdata=0.8.0' >/dev/null && python -m spatialdata --help 2>&1 | grep -F 'Peek inside the SpatialData .zarr dataset' >/dev/null && spatialdata-gui --help | grep -F 'open SpatialData with napari through noVNC' >/dev/null && grep -Fx 'wheel_sha256=75139b0df0e27c4573141a8dbe6b3301b47231571505926ad6a633c046ec1010' /opt/spatialdata/share/doc/spatialdata/SOURCE >/dev/null && grep -Fx 'napari_spatialdata_wheel_sha256=34b6c746e08039ee2a1ead3b30e6dbfa9af16288730122caa174b303ee4a5304' /opt/spatialdata/share/doc/spatialdata/SOURCE >/dev/null && grep -Fx 'websockify_wheel_sha256=ac497a8dafc7f51d28ca989f01cdf5f8add663a497d425a56b159dcb8d6a314c' /opt/spatialdata/share/doc/spatialdata/SOURCE >/dev/null && grep -Fx 'constraints_sha256=ec6c49fd094d940d2b68c44690b89cdb5b3d918d4868d99c6178893a5f2726c8' /opt/spatialdata/share/doc/spatialdata/SOURCE >/dev/null", "tmp=/tmp/taf-spatialdata-roundtrip-$$; rm -rf \"$tmp\"; mkdir -p \"$tmp\"; python /opt/spatialdata/share/testdata/spatialdata_smoke.py roundtrip \"$tmp/data.zarr\" && test -s \"$tmp/roundtrip.json\" && grep -F '\"spatialdata\": \"0.8.0\"' \"$tmp/roundtrip.json\" >/dev/null && grep -E '\"(images|labels|points|shapes|tables)\": [1-9]' \"$tmp/roundtrip.json\" >/dev/null && rm -rf \"$tmp\"", "tmp=/tmp/taf-spatialdata-cli-$$; rm -rf \"$tmp\"; mkdir -p \"$tmp\"; python /opt/spatialdata/share/testdata/spatialdata_smoke.py fixture \"$tmp/data.zarr\" && python -m spatialdata peek \"$tmp/data.zarr\" images labels points shapes table > \"$tmp/peek.txt\" && grep -F 'SpatialData object' \"$tmp/peek.txt\" >/dev/null && grep -F 'Images' \"$tmp/peek.txt\" >/dev/null && grep -F 'Tables' \"$tmp/peek.txt\" >/dev/null && rm -rf \"$tmp\"", "tmp=/tmp/taf-spatialdata-operations-$$; rm -rf \"$tmp\"; mkdir -p \"$tmp\"; python /opt/spatialdata/share/testdata/spatialdata_smoke.py operations \"$tmp/operations.json\" && test -s \"$tmp/operations.json\" && grep -F '\"raster_shape\": [1, 16, 16]' \"$tmp/operations.json\" >/dev/null && grep -F '\"spatialdata\": \"0.8.0\"' \"$tmp/operations.json\" >/dev/null && rm -rf \"$tmp\"", "tmp=/tmp/taf-spatialdata-gui-export-$$; rm -rf \"$tmp\"; mkdir -p \"$tmp\"; xvfb-run -a -s '-screen 0 1024x768x24' python /opt/spatialdata/share/testdata/spatialdata_smoke.py gui-export \"$tmp/gui.png\" && test -s \"$tmp/gui.png\" && test \"$(wc -c < \"$tmp/gui.png\")\" -gt 10000 && rm -rf \"$tmp\"", "spatialdata-gui-smoke gui", "spatialdata-gui-smoke gui-interrupt", "spatialdata-gui-smoke errors"]

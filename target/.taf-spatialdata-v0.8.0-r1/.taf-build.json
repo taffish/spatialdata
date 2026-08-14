@@ -1,0 +1,6 @@
+{
+  "artifact": "taf-spatialdata-v0.8.0-r1",
+  "schema": "taffish.build/v1",
+  "source_sha256": "30c23b6d80741b591cc70ae2cf9e21978bc2702e2de7261a7c20f90e2ecb5402",
+  "wrapper_sha256": "d790bbd52e4cd80236ffbb4131363bde9e36255355b478ad64b9ce12706c52e3"
+}
