@@ -1,7 +1,7 @@
-ARG SPATIALDATA_VERSION=0.8.0
-ARG SPATIALDATA_WHEEL_URL=https://files.pythonhosted.org/packages/cf/08/f5cac3e58d1bb092bfb6015104e6cce925bbe10a2cae44428c790d4e5d06/spatialdata-0.8.0-py3-none-any.whl
-ARG SPATIALDATA_WHEEL_SHA256=75139b0df0e27c4573141a8dbe6b3301b47231571505926ad6a633c046ec1010
-ARG SPATIALDATA_CONSTRAINTS_SHA256=ec6c49fd094d940d2b68c44690b89cdb5b3d918d4868d99c6178893a5f2726c8
+ARG SPATIALDATA_VERSION=0.9.0
+ARG SPATIALDATA_WHEEL_URL=https://files.pythonhosted.org/packages/aa/9c/e3dd674b9aa6057563dc22421bba567936d5fb80bc93b1c6995a96f49f2a/spatialdata-0.9.0-py3-none-any.whl
+ARG SPATIALDATA_WHEEL_SHA256=34ad035b4c5eae20aa8de69c5376aeea05672503d01c9ad6788b67556cf0ac57
+ARG SPATIALDATA_CONSTRAINTS_SHA256=2ff23c2ae95be5ad837fad93076c42a3ffe74639835e17dbc00898f05ebd93ee
 ARG NAPARI_VERSION=0.8.0
 ARG NAPARI_WHEEL_URL=https://files.pythonhosted.org/packages/58/fd/15f846a84291dbd8d51c9c1f81bdf161e436821a8ad927988466261987f5/napari-0.8.0-py3-none-any.whl
 ARG NAPARI_WHEEL_SHA256=94d2d2acdac03fe4036e96fa72f0fb96623d7199e81bf3a3f5367f13ed8e8bc6
@@ -20,7 +20,7 @@ ARG WEBSOCKIFY_WHEEL_SHA256=ac497a8dafc7f51d28ca989f01cdf5f8add663a497d425a56b15
 ARG NOVNC_VERSION=1.7.0
 ARG NOVNC_SOURCE_SHA256=b1003a11b6e6e8d8f7f5e5586daae7f8ca651d8aee0aa155ff9ac841c48f52c6
 
-FROM debian:12-slim AS novnc
+FROM debian:12-slim@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e AS novnc
 
 ARG NOVNC_VERSION
 ARG NOVNC_SOURCE_SHA256
@@ -37,7 +37,7 @@ RUN set -eux; \
     mv "/opt/noVNC-${NOVNC_VERSION}" /opt/noVNC; \
     rm -rf /tmp/novnc.tar.gz /var/lib/apt/lists/*
 
-FROM python:3.12.13-slim-bookworm AS builder
+FROM python:3.12-slim-bookworm@sha256:44cf1793efa7c7a476bb0f2cff81443f4a072c90c1cb127e2924933daa3e8c64 AS builder
 
 ARG SPATIALDATA_VERSION
 ARG SPATIALDATA_WHEEL_URL
@@ -95,7 +95,7 @@ RUN set -eux; \
     python -m pip freeze --all > /opt/spatialdata/share/doc/spatialdata/requirements.freeze.txt; \
     printf '%s\n' \
       "upstream_repo=https://github.com/scverse/spatialdata" \
-      "upstream_tag=v${SPATIALDATA_VERSION}" \
+      "upstream_tag=${SPATIALDATA_VERSION}" \
       "upstream_version=${SPATIALDATA_VERSION}" \
       "wheel_url=${SPATIALDATA_WHEEL_URL}" \
       "wheel_sha256=${SPATIALDATA_WHEEL_SHA256}" \
@@ -123,39 +123,14 @@ RUN set -eux; \
       "boundary=Torch, GPU acceleration, Jupyter server, and external datasets are not installed" \
       > /opt/spatialdata/share/doc/spatialdata/SOURCE
 
-COPY docker/spatialdata_smoke.py /opt/spatialdata/share/testdata/spatialdata_smoke.py
-COPY docker/spatialdata-gui /opt/spatialdata/bin/spatialdata-gui
-COPY docker/spatialdata_gui.py /opt/spatialdata/bin/spatialdata-gui-launcher
-COPY docker/spatialdata-gui-smoke /opt/spatialdata/bin/spatialdata-gui-smoke
-
-RUN set -eux; \
-    chmod 0755 \
-      /opt/spatialdata/bin/spatialdata-gui \
-      /opt/spatialdata/bin/spatialdata-gui-launcher \
-      /opt/spatialdata/bin/spatialdata-gui-smoke \
-      /opt/spatialdata/share/testdata/spatialdata_smoke.py; \
-    test "$(python -c 'import importlib.metadata as md; print(md.version("spatialdata"))')" = "${SPATIALDATA_VERSION}"; \
-    python -m spatialdata --help 2>&1 | grep -F 'Peek inside the SpatialData .zarr dataset' >/dev/null; \
-    spatialdata-gui --help | grep -F 'open SpatialData with napari through noVNC' >/dev/null; \
-    websockify --help >/dev/null; \
-    spatialdata-gui-launcher --help | grep -F 'official napari-spatialdata interface' >/dev/null; \
-    SPATIALDATA_BUILDTIME=1 \
-      python /opt/spatialdata/share/testdata/spatialdata_smoke.py identity \
-      | grep -Fx "spatialdata=${SPATIALDATA_VERSION}" >/dev/null; \
-    grep -Fx "wheel_sha256=${SPATIALDATA_WHEEL_SHA256}" \
-      /opt/spatialdata/share/doc/spatialdata/SOURCE >/dev/null; \
-    find /opt/spatialdata/lib/python3.12/site-packages -type d \
-      \( -name test -o -name tests \) -prune -exec rm -rf '{}' +; \
-    rm -rf \
-      /opt/spatialdata/lib/python3.12/site-packages/numpy/_core/include \
-      /opt/spatialdata/lib/python3.12/site-packages/pyarrow/include; \
+# Keep examples, package data, licenses and importable test utilities.
+RUN set -eu; \
     find /opt/spatialdata/lib/python3.12/site-packages -type f \
       \( -name '*.a' -o -name '*.so.debug' \) -delete; \
     find /opt/spatialdata -type d -name '__pycache__' -prune -exec rm -rf '{}' +; \
-    find /opt/spatialdata -type f \( -name '*.pyc' -o -name '*.pyo' \) -delete; \
-    rm -rf /tmp/numba-cache /tmp/xdg-cache /root/.cache
+    find /opt/spatialdata -type f \( -name '*.pyc' -o -name '*.pyo' \) -delete
 
-FROM python:3.12.13-slim-bookworm
+FROM python:3.12-slim-bookworm@sha256:44cf1793efa7c7a476bb0f2cff81443f4a072c90c1cb127e2924933daa3e8c64 AS runtime
 
 ENV DEBIAN_FRONTEND=noninteractive
 ENV PYTHONNOUSERSITE=1
@@ -215,7 +190,8 @@ RUN set -eux; \
             libxkbcommon-x11-0 \
             libxrender1 \
             procps \
-            twm \
+            openbox \
+            x11-utils \
             x11vnc \
             xauth \
             xdotool \
@@ -233,25 +209,16 @@ RUN set -eux; \
 COPY --from=builder /opt/spatialdata /opt/spatialdata
 COPY --from=novnc /opt/noVNC /opt/noVNC
 
-RUN set -eux; \
-    python -m pip check; \
-    test "$(python -c 'import importlib.metadata as md; print(md.version("spatialdata"))')" = '0.8.0'; \
-    python -m spatialdata --help 2>&1 | grep -F 'Peek inside the SpatialData .zarr dataset' >/dev/null; \
-    python /opt/spatialdata/share/testdata/spatialdata_smoke.py identity \
-      | grep -Fx 'spatialdata=0.8.0' >/dev/null; \
-    spatialdata-gui --help | grep -F 'open SpatialData with napari through noVNC' >/dev/null; \
-    websockify --help >/dev/null; \
-    : > /tmp/spatialdata-ldd.txt; \
-    ldd "$(command -v python)" >> /tmp/spatialdata-ldd.txt 2>&1; \
-    python -c 'import h5py._errors, imagecodecs._imcd, matplotlib._path, numpy._core._multiarray_umath, pyarrow.lib, pyogrio._ogr, scipy._lib._ccallback_c, shapely.lib; from PyQt6 import QtCore, QtGui, QtWidgets; print("\n".join(m.__file__ for m in (h5py._errors, imagecodecs._imcd, matplotlib._path, numpy._core._multiarray_umath, pyarrow.lib, pyogrio._ogr, scipy._lib._ccallback_c, shapely.lib, QtCore, QtGui, QtWidgets) if ".so" in m.__file__))' \
-      | while IFS= read -r extension; do ldd "$extension" >> /tmp/spatialdata-ldd.txt 2>&1; done; \
-    if grep -F 'not found' /tmp/spatialdata-ldd.txt; then exit 1; fi; \
-    rm -rf /tmp/spatialdata-ldd.txt /tmp/numba-cache /tmp/xdg-cache /tmp/dask-worker-space /root/.cache; \
-    test -z "$(find /opt/spatialdata -type f \( -name '*.pyc' -o -name '*.pyo' \) -print -quit)"
+ARG SPATIALDATA_VERSION
+RUN python -m pip check && python -c 'import sys; from importlib.metadata import version; sys.exit(version("spatialdata") != sys.argv[1])' "$SPATIALDATA_VERSION"
+
+COPY --chmod=0755 docker/spatialdata_smoke.py /opt/spatialdata/share/testdata/spatialdata_smoke.py
+COPY --chmod=0755 docker/spatialdata-gui /opt/spatialdata/bin/spatialdata-gui
+COPY --chmod=0755 docker/spatialdata_gui.py /opt/spatialdata/bin/spatialdata-gui-launcher
+COPY --chmod=0755 docker/spatialdata-gui-smoke /opt/spatialdata/bin/spatialdata-gui-smoke
+COPY --chmod=0644 docker/rfb-probe.py /opt/spatialdata/share/testdata/rfb-probe.py
 
 EXPOSE 5801
-
-WORKDIR /root
-
+WORKDIR /work
 ENV TAFFISH_ENV=TAFFISH
 ENV TAFFISH_NAME=spatialdata

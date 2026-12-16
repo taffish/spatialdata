@@ -1,0 +1,9 @@
+**
+!docker/
+docker/*
+!docker/constraints.txt
+!docker/spatialdata-gui
+!docker/spatialdata-gui-smoke
+!docker/spatialdata_gui.py
+!docker/spatialdata_smoke.py
+!docker/rfb-probe.py

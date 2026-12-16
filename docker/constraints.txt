@@ -1,6 +1,5 @@
-# SpatialData 0.8.0 plus the official GUI, IO, and plotting dependency closure.
-# Resolved and validated on both linux/amd64 and linux/arm64. PyQt6 is pinned
-# to the newest common pair selected by the linux/arm64 wheel resolver.
+# SpatialData 0.9.0 plus the official GUI, IO, and plotting dependency closure.
+# Use the same PyQt6 and Qt6 releases on both native Linux architectures.
 aiobotocore==3.9.0
 aiohappyeyeballs==2.7.1
 aiohttp==3.14.3
@@ -168,7 +167,7 @@ six==1.17.0
 slicerator==1.1.0
 sortedcontainers==2.4.0
 spatial_image==1.2.3
-spatialdata==0.8.0
+spatialdata==0.9.0
 spatialdata-io==0.7.1
 spatialdata-plot==0.4.1
 stack-data==0.6.3

@@ -1,123 +1,245 @@
-#!/bin/sh
-set -eu
+#!/opt/spatialdata/bin/python
+"""Isolated desktop checks. No external data or network required."""
+import json
+import importlib.util
+import os
+from pathlib import Path
+import signal
+import socket
+import subprocess
+import sys
+import time
+import threading
 
-mode="${1:-}"
 
-gui() {
-    tmp="/tmp/taf-spatialdata-gui-$$"
-    mkdir -p "$tmp"
-    pid=
-    trap 'test -z "$pid" || kill "$pid" 2>/dev/null || true; rm -rf "$tmp"' 0 1 2 3
-    python "$SPATIALDATA_TESTDATA/spatialdata_smoke.py" fixture "$tmp/data.zarr"
-    spatialdata-gui --bind-address 127.0.0.1 \
-      --port 5817 --vnc-port 5917 --display :17 --geometry 800x600 \
-      --host-port 8765 --title 'SpatialData smoke GUI' --auto-add-first \
-      --startup-timeout 90 -- "$tmp/data.zarr" >"$tmp/session.log" 2>&1 &
-    pid=$!
-    i=0
-    until grep -F 'SpatialData GUI is starting.' "$tmp/session.log" >/dev/null; do
-        kill -0 "$pid" 2>/dev/null || {
-            cat "$tmp/session.log" >&2
-            exit 1
-        }
-        i=$((i + 1))
-        [ "$i" -lt 3 ] || {
-            echo 'SpatialData GUI starting marker was not visible within 3 seconds' >&2
-            cat "$tmp/session.log" >&2
-            exit 1
-        }
-        sleep 1
-    done
-    grep -F 'http://127.0.0.1:8765/vnc.html?autoconnect=1&resize=scale' \
-      "$tmp/session.log" >/dev/null
-    grep -F 'ssh -N -L 8765:127.0.0.1:8765 user@server' \
-      "$tmp/session.log" >/dev/null
-    grep -F 'Press Ctrl-C to stop this GUI session.' "$tmp/session.log" >/dev/null
-    grep -F 'Internal session logs:' "$tmp/session.log" >/dev/null
-    i=0
-    until curl -fsS http://127.0.0.1:5817/vnc.html >/dev/null 2>&1 \
-      && grep -F 'SpatialData GUI is ready.' "$tmp/session.log" >/dev/null; do
-        kill -0 "$pid" 2>/dev/null || {
-            cat "$tmp/session.log" >&2
-            exit 1
-        }
-        i=$((i + 1))
-        [ "$i" -lt 120 ] || {
-            cat "$tmp/session.log" >&2
-            exit 1
-        }
-        sleep 1
-    done
-    starting_line="$(grep -n -m 1 -F 'SpatialData GUI is starting.' \
-      "$tmp/session.log" | cut -d: -f1)"
-    ready_line="$(grep -n -m 1 -F 'SpatialData GUI is ready.' \
-      "$tmp/session.log" | cut -d: -f1)"
-    [ "$starting_line" -lt "$ready_line" ]
-    kill -TERM "$pid"
-    status=0
-    wait "$pid" || status=$?
-    pid=
-    test "$status" -eq 143
-    grep -F 'Stopping SpatialData GUI (TERM).' "$tmp/session.log" >/dev/null
-    test ! -S /tmp/.X11-unix/X17
-}
+def free_port():
+    with socket.socket() as sock:
+        sock.bind(('127.0.0.1', 0))
+        return sock.getsockname()[1]
 
-gui_interrupt() {
-    tmp="/tmp/taf-spatialdata-gui-interrupt-$$"
-    trap 'rm -rf "$tmp"' 0 1 2 3
-    mkdir -p "$tmp/bin"
-    cat >"$tmp/bin/curl" <<'EOF'
-#!/bin/sh
-sleep 30
-exit 1
-EOF
-    chmod 0755 "$tmp/bin/curl"
-    status=0
-    PATH="$tmp/bin:$PATH" timeout --preserve-status --signal=INT --kill-after=5 2 \
-      spatialdata-gui --demo --bind-address 127.0.0.1 \
-        --port 5819 --vnc-port 5919 --display :19 --geometry 800x600 \
-        --startup-timeout 90 >"$tmp/session.log" 2>&1 || status=$?
-    test "$status" -eq 130
-    grep -F 'SpatialData GUI is starting.' "$tmp/session.log" >/dev/null
-    ! grep -F 'SpatialData GUI is ready.' "$tmp/session.log" >/dev/null
-    grep -F 'Stopping SpatialData GUI (Ctrl-C).' "$tmp/session.log" >/dev/null
-    test ! -S /tmp/.X11-unix/X19
-}
 
-errors() {
-    tmp="/tmp/taf-spatialdata-gui-errors-$$"
-    trap 'rm -rf "$tmp"' 0 1 2 3
-    mkdir -p "$tmp"
-    status=0
-    spatialdata-gui >"$tmp/missing.log" 2>&1 || status=$?
-    test "$status" -eq 2
-    grep -F 'provide PATH.zarr or use --demo' "$tmp/missing.log" >/dev/null
-    grep -F 'Create a store first with SpatialData.write(PATH)' "$tmp/missing.log" >/dev/null
-    status=0
-    spatialdata-gui --geometry invalid --demo >"$tmp/geometry.log" 2>&1 || status=$?
-    test "$status" -eq 2
-    grep -F 'must look like 1440x900' "$tmp/geometry.log" >/dev/null
-    status=0
-    spatialdata-gui --port 0 --demo >"$tmp/port-zero.log" 2>&1 || status=$?
-    test "$status" -eq 2
-    grep -F -- '--port must be a positive integer' "$tmp/port-zero.log" >/dev/null
-    status=0
-    spatialdata-gui --port 65536 --demo >"$tmp/port-range.log" 2>&1 || status=$?
-    test "$status" -eq 2
-    grep -F -- '--port must be at most 65535' "$tmp/port-range.log" >/dev/null
-    status=0
-    spatialdata-gui --demo -- /tmp/not-used >"$tmp/demo-path.log" 2>&1 || status=$?
-    test "$status" -eq 2
-    grep -F -- '--demo cannot be combined with PATH.zarr' "$tmp/demo-path.log" >/dev/null
-    status=0
-    spatialdata-gui /tmp/not-a-spatialdata-store >"$tmp/path.log" 2>&1 || status=$?
-    test "$status" -eq 2
-    grep -F 'SpatialData Zarr directory does not exist' "$tmp/path.log" >/dev/null
-}
+def alive(pid):
+    try:
+        state = Path(f'/proc/{pid}/stat').read_text().split(') ')[1].split()[0]
+        return state != 'Z'
+    except FileNotFoundError:
+        return False
 
-case "$mode" in
-    gui) gui ;;
-    gui-interrupt) gui_interrupt ;;
-    errors) errors ;;
-    *) echo 'usage: spatialdata-gui-smoke {gui|gui-interrupt|errors}' >&2; exit 2 ;;
-esac
+
+def session(mode, root, ports=None, iteration=0):
+    port, vnc = ports or (free_port(), free_port())
+    while port == vnc:
+        vnc = free_port()
+    geometry = '1200x768' if mode == 'geometry-min' else '1440x900'
+    width, height = map(int, geometry.split('x'))
+    display = ':' + str(100 + os.getpid() % 8000)
+    lock = Path('/tmp/.X' + display[1:] + '-lock')
+    endpoint = Path('/tmp/.X11-unix/X' + display[1:])
+    argv = ['spatialdata-gui', '--bind-address', '127.0.0.1', '--display', display, '--port', str(port),
+            '--vnc-port', str(vnc), '--startup-timeout', '150', '--geometry', geometry]
+    if mode == 'auth':
+        argv += ['--password', 'testonly']
+    if mode == 'session':
+        argv += ['--auto-add-first', '--', str(root / 'local space.zarr')]
+    else:
+        argv += ['--demo']
+    env = os.environ.copy()
+    held = None
+    sentinel = None
+    if mode == 'port-occupied':
+        held = socket.socket()
+        held.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        held.bind(('127.0.0.1', port))
+        held.listen()
+    if mode == 'endpoint-occupied':
+        sentinel = root / 'sentinel'
+        sentinel.write_text('do not delete')
+        lock.symlink_to(sentinel)
+    if mode == 'wm-start-fail':
+        bindir = root / 'bin'
+        bindir.mkdir()
+        mock = bindir / 'openbox'
+        mock.write_text('#!/bin/sh\nexit 19\n')
+        mock.chmod(0o700)
+        env['PATH'] = str(bindir) + ':' + env['PATH']
+    log = root / (mode + '-' + str(iteration) + '.log')
+    with log.open('w') as output:
+        child = subprocess.Popen(argv, stdout=output, stderr=subprocess.STDOUT, env=env, cwd=root, start_new_session=True)
+    deadline = time.monotonic() + 170
+    ready = False
+    injected = False
+    session_root = None
+    try:
+        while time.monotonic() < deadline:
+            text = log.read_text()
+            for line in text.splitlines():
+                if 'starting; logs: ' in line:
+                    session_root = Path(line.split('starting; logs: ')[1])
+            ready = 'spatialdata-gui: ready;' in text
+            if ready and not injected:
+                app_pid = json.loads((session_root / 'processes.json').read_text())['app']
+                assert b'QT_XCB_NO_XI2=1' in Path(f'/proc/{app_pid}/environ').read_bytes().split(b'\0'), 'VNC menu compatibility missing'
+            if not injected and mode in ('early', 'early-term') and session_root and (session_root / 'processes.json').exists():
+                child.send_signal(signal.SIGTERM if mode == 'early-term' else signal.SIGINT)
+                injected = True
+            elif not injected and ready and mode in ('session', 'auth', 'term', 'hup', 'restart', 'geometry-min'):
+                if mode in ('session', 'geometry-min'):
+                    # Catch a late resize from the plugin after the first valid
+                    # frame. Observe the actual window, not a stale ready file.
+                    time.sleep(1.2)
+                    geom = json.loads((session_root / 'geometry.json').read_text())
+                    env = dict(os.environ, DISPLAY=display,
+                               XAUTHORITY=str(session_root / 'runtime' / 'Xauthority'))
+                    state = subprocess.check_output(['xdotool', 'getwindowgeometry', '--shell', geom['id']],
+                                                    env=env, text=True, timeout=3)
+                    live = dict(line.split('=', 1) for line in state.splitlines() if '=' in line)
+                    assert (int(live['WIDTH']), int(live['HEIGHT'])) == (width - 32, height - 88), live
+                    assert 0 <= int(live['X']) <= 40 and 32 <= int(live['Y']) <= 88, live
+                    assert int(live['X']) + int(live['WIDTH']) <= width, live
+                    assert int(live['Y']) + int(live['HEIGHT']) <= height, live
+                    print('stable window:', live, flush=True)
+                if (session_root / 'geometry.json').is_file():
+                    assert not (session_root / 'runtime/password').exists()
+                    if mode == 'restart':
+                        # 正常浏览器页面读取由服务端先关闭，留下真实 TIME_WAIT。
+                        with socket.create_connection(('127.0.0.1', port), timeout=3) as client:
+                            client.sendall(b'GET /vnc.html HTTP/1.0\r\nHost: localhost\r\n\r\n')
+                            page = b''
+                            while True:
+                                chunk = client.recv(65536)
+                                if not chunk:
+                                    break
+                                page += chunk
+                        assert b'noVNC' in page
+                        states = [line.split()[3] for line in Path('/proc/net/tcp').read_text().splitlines()[1:]
+                                  if int(line.split()[1].split(':')[1], 16) == port]
+                        assert '06' in states, 'restart fixture must exercise actual TIME_WAIT'
+                    child.send_signal(signal.SIGHUP if mode == 'hup' else signal.SIGINT if mode == 'session' else signal.SIGTERM)
+                    injected = True
+            elif not injected and ready and mode == 'wm-stop-fail':
+                pids = json.loads((session_root / 'processes.json').read_text())
+                os.kill(pids['wm'], signal.SIGTERM)
+                injected = True
+            elif not injected and ready and mode == 'xvfb-forced':
+                pids = json.loads((session_root / 'processes.json').read_text())
+                os.kill(pids['xvfb'], signal.SIGSTOP)
+                child.send_signal(signal.SIGTERM)
+                injected = True
+            if child.poll() is not None:
+                break
+            time.sleep(0.025)
+        assert child.poll() is not None, 'deadline exceeded: ' + log.read_text()
+        text = log.read_text()
+        print(text, flush=True)
+        expected = 130 if mode in ('session', 'early') else 143 if mode in ('term', 'auth', 'early-term', 'xvfb-forced', 'hup', 'restart', 'geometry-min') else 1
+        assert child.returncode == expected, (child.returncode, expected)
+        assert 'testonly' not in text
+        assert 'stopped; owned process groups' in text
+        for marker in ('host URL:', 'SSH: ssh -N -L', 'Ctrl-C', 'VNC authentication, no TLS' if mode == 'auth' else 'no authentication or TLS'):
+            assert marker in text and (not ready or text.index(marker) < text.index('ready;'))
+        if mode in ('wm-start-fail', 'port-occupied', 'endpoint-occupied', 'early', 'early-term'):
+            assert not ready, text
+        else:
+            assert ready and text.index('starting;') < text.index('ready;'), text
+        if mode.startswith('wm-'):
+            assert 'wm exited' in text
+        if session_root:
+            assert session_root.stat().st_mode & 0o777 == 0o700
+            procfile = session_root / 'processes.json'
+            if procfile.exists():
+                pids = json.loads(procfile.read_text())
+                assert not any(alive(pid) for pid in pids.values()), pids
+            # fontconfig 会在私有 cache 内显式 mkdir(0755)。安全边界是不可遍历的
+            # 0700 会话根及各 XDG 根，不把第三方内部目录模式误报为公开泄漏。
+            for name in ('home', 'config', 'cache', 'runtime', 'tmp', 'web'):
+                item = session_root / name
+                assert not os.path.lexists(item), str(item)
+            if ready:
+                geom = json.loads((session_root / 'geometry.json').read_text())
+                assert int(geom['WIDTH']) == width - 32 and int(geom['HEIGHT']) == height - 88
+                assert int(geom['WIDTH']) * int(geom['HEIGHT']) > width * height * 0.8
+                assert 0 <= int(geom['X']) <= 40 and 32 <= int(geom['Y']) <= 88
+                assert int(geom['X']) + int(geom['WIDTH']) <= width
+                assert int(geom['Y']) + int(geom['HEIGHT']) <= height
+        if sentinel:
+            assert lock.is_symlink() and sentinel.read_text() == 'do not delete'
+        else:
+            assert not os.path.lexists(lock) and not os.path.lexists(endpoint)
+        print(mode + ': lifecycle, private paths, geometry and cleanup PASS')
+        return port, vnc
+    finally:
+        if child.poll() is None:
+            child.send_signal(signal.SIGTERM)
+            try:
+                child.wait(timeout=6)
+            except subprocess.TimeoutExpired:
+                os.killpg(child.pid, signal.SIGKILL)
+                child.wait()
+        if held:
+            held.close()
+        if sentinel and lock.is_symlink() and lock.resolve() == sentinel:
+            lock.unlink()
+
+
+if __name__ == '__main__':
+    import tempfile
+    import atexit
+    if len(sys.argv) not in (2, 3):
+        sys.exit('usage: spatialdata-gui-smoke {gui|gui-interrupt|errors}')
+    mode = {'gui': 'session', 'gui-interrupt': 'early'}.get(sys.argv[1], sys.argv[1])
+    if len(sys.argv) == 3:
+        root = Path(sys.argv[2]).resolve(strict=True)
+    else:
+        temporary = tempfile.TemporaryDirectory(prefix='spatialdata-check-')
+        atexit.register(temporary.cleanup)
+        root = Path(temporary.name)
+    if mode == 'session':
+        subprocess.run([sys.executable, '/opt/spatialdata/share/testdata/spatialdata_smoke.py',
+                        'fixture', str(root / 'local space.zarr')], check=True)
+    if mode == 'errors':
+        for args in [[], ['--demo', '--', 'local.zarr'], ['--demo', '--port', '0'],
+                     ['--demo', '--port', '65536'], ['--demo', '--vnc-port', '5801'],
+                     ['--demo', '--geometry', 'small'], ['--', str(root / 'missing.zarr')]]:
+            result = subprocess.run(['spatialdata-gui', *args], capture_output=True, text=True, timeout=10)
+            assert result.returncode == 2 and 'error:' in result.stderr and 'starting;' not in result.stdout
+        print('invalid inputs rejected PASS')
+    elif mode == 'rfb-negative':
+        spec = importlib.util.spec_from_file_location('rfb', '/opt/spatialdata/share/testdata/rfb-probe.py')
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        with socket.socket() as server:
+            server.bind(('127.0.0.1', 0))
+            server.listen()
+            port = server.getsockname()[1]
+            def fake():
+                with server.accept()[0] as client:
+                    client.sendall(b'RFB 003.008\n')
+                    time.sleep(0.4)
+            thread = threading.Thread(target=fake)
+            thread.start()
+            start = time.monotonic()
+            try:
+                module.probe(port, 1440, 900, timeout=0.2)
+            except (OSError, ValueError):
+                assert time.monotonic() - start < 1
+            else:
+                raise AssertionError('greeting-only server was treated as ready')
+            thread.join()
+        print('incomplete RFB handshake fails within deadline PASS')
+    elif mode == 'restart':
+        ports = session(mode, root, iteration=0)
+        session(mode, root, ports=ports, iteration=1)
+        print('same HTTP/VNC ports and display immediate restart after real HTTP TIME_WAIT PASS')
+    elif mode == 'geometry-invalid':
+        for geometry in ('1024x768', '1199x768', '1200x767', '3841x900', '1440x2161'):
+            start = time.monotonic()
+            result = subprocess.run(['spatialdata-gui', '--geometry', geometry], capture_output=True, text=True, timeout=5)
+            assert result.returncode == 2 and 'desktop bounds: width 1200..3840' in result.stderr
+            assert 'starting;' not in result.stdout and not (root/'must-not-exist').exists()
+            assert time.monotonic() - start < 5
+        print('invalid desktop bounds rejected before session creation PASS')
+    elif mode in ('session', 'early', 'term', 'auth', 'early-term', 'xvfb-forced', 'hup',
+                  'geometry-min', 'wm-start-fail', 'wm-stop-fail', 'port-occupied', 'endpoint-occupied'):
+        session(mode, root)
+    else:
+        sys.exit('unknown GUI test')

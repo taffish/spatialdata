@@ -9,7 +9,7 @@ from pathlib import Path
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--title", default="SpatialData 0.8.0")
+    parser.add_argument("--title", default="SpatialData 0.9.0")
     parser.add_argument("--demo", action="store_true")
     parser.add_argument("--auto-add-first", action="store_true")
     parser.add_argument("paths", nargs="*", type=Path)
@@ -37,7 +37,6 @@ def main() -> None:
     viewer = napari.current_viewer()
     if viewer is None:
         raise RuntimeError("napari viewer was not created")
-    viewer.title = args.title
 
     if args.demo or args.auto_add_first:
         first = sdatas[0]
@@ -45,6 +44,33 @@ def main() -> None:
             first_image = next(iter(first.images))
             interactive.add_element(first_image, "global", view_element_system=True)
 
+    # Stack the two plugin panels as tabs. Five vertically stacked docks
+    # on the left can exceed the desktop even at the default resolution.
+    from qtpy.QtCore import Qt, QTimer
+    from qtpy.QtWidgets import QApplication, QDockWidget, QMainWindow
+
+    for window in QApplication.topLevelWidgets():
+        if not isinstance(window, QMainWindow):
+            continue
+        docks = {dock.windowTitle(): dock for dock in window.findChildren(QDockWidget)}
+        spatial = docks.get("SpatialData")
+        view = docks.get("View (napari-spatialdata)")
+        if spatial is not None and view is not None:
+            window.addDockWidget(Qt.DockWidgetArea.RightDockWidgetArea, spatial)
+            window.tabifyDockWidget(view, spatial)
+            spatial.raise_()
+
+    def initialized():
+        import os
+
+        viewer.title = args.title
+        # The managed session must not size a transient window while napari
+        # restores its layout. Direct launcher calls need no handshake.
+        marker = os.environ.get("SPATIALDATA_GUI_INITIALIZED")
+        if marker:
+            Path(marker).touch(mode=0o600, exist_ok=False)
+
+    QTimer.singleShot(0, initialized)
     napari.run()
 
 

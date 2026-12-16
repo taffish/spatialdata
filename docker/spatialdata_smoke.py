@@ -7,11 +7,12 @@ import argparse
 import importlib.metadata as metadata
 import json
 import os
+import tempfile
 import platform
 from pathlib import Path
 
 
-EXPECTED_VERSION = "0.8.0"
+EXPECTED_VERSION = "0.9.0"
 EXPECTED_GUI_VERSIONS = {
     "napari": "0.8.0",
     "napari-spatialdata": "0.7.2",
@@ -41,6 +42,7 @@ def check_identity() -> None:
     import rich  # noqa: F401
     import s3fs  # noqa: F401
     import scipy  # noqa: F401
+    from scverse_misc.datasets import parse_registry, fetch  # noqa: F401
     import shapely  # noqa: F401
     import skimage  # noqa: F401
     import spatial_image  # noqa: F401
@@ -50,21 +52,20 @@ def check_identity() -> None:
     import xrspatial  # noqa: F401
     import zarr  # noqa: F401
 
-    if platform.machine() == "x86_64" and os.environ.get("SPATIALDATA_BUILDTIME") != "1":
+    if platform.machine() == "x86_64":
         import numba.np.ufunc.tbbpool  # noqa: F401
 
     assert metadata.version("spatialdata") == EXPECTED_VERSION
     assert spatialdata.__version__ == EXPECTED_VERSION
-    if os.environ.get("SPATIALDATA_BUILDTIME") != "1":
-        import napari  # noqa: F401
-        import napari_spatialdata  # noqa: F401
-        import qtpy
-        import spatialdata_io  # noqa: F401
-        import spatialdata_plot  # noqa: F401
+    import napari  # noqa: F401
+    import napari_spatialdata  # noqa: F401
+    import qtpy
+    import spatialdata_io  # noqa: F401
+    import spatialdata_plot  # noqa: F401
 
-        for package, expected in EXPECTED_GUI_VERSIONS.items():
-            assert metadata.version(package) == expected, package
-        assert qtpy.API_NAME == "PyQt6", qtpy.API_NAME
+    for package, expected in EXPECTED_GUI_VERSIONS.items():
+        assert metadata.version(package) == expected, package
+    assert qtpy.API_NAME == "PyQt6", qtpy.API_NAME
     print(f"spatialdata={EXPECTED_VERSION}")
 
 
@@ -88,7 +89,8 @@ def write_fixture(output: Path) -> None:
 def check_roundtrip(output: Path) -> None:
     import spatialdata as sd
 
-    write_fixture(output)
+    build = build_fixture()
+    build.write(output, convert_table_strings_to_categoricals=False)
     restored = sd.SpatialData.read(output)
     counts = {
         "images": len(restored.images),
@@ -99,6 +101,14 @@ def check_roundtrip(output: Path) -> None:
     }
     assert all(value > 0 for value in counts.values()), counts
     assert restored.is_backed()
+    assert (output / "zarr.json").is_file()
+    assert list(restored.tables) == list(build.tables)
+    for key in build.tables:
+        table = restored.tables[key]
+        assert table.obs_names.equals(build.tables[key].obs_names)
+        assert table.var_names.equals(build.tables[key].var_names)
+    for key in build.points:
+        assert list(restored.points[key].columns) == list(build.points[key].columns)
     summary = output.parent / "roundtrip.json"
     summary.write_text(json.dumps({"spatialdata": EXPECTED_VERSION, **counts}, sort_keys=True) + "\n")
     print(summary)
@@ -109,6 +119,10 @@ def check_operations(output: Path) -> None:
     import spatialdata as sd
 
     sdata = build_fixture()
+    import pandas as pd
+    source = pd.DataFrame({"item": [3, 2], "y": [0., 3.], "x": [1., 4.], "group": [8, 9]})
+    parsed = sd.models.PointsModel.parse(source)
+    assert list(parsed.columns) == list(source.columns)
     extent = sd.get_extent(sdata, coordinate_system="global", exact=True)
     assert set(extent) == {"x", "y"}, extent
     queried = sd.bounding_box_query(
@@ -213,4 +227,9 @@ def main() -> None:
 
 
 if __name__ == "__main__":
-    main()
+    # Napari can persist preferences even for off-screen screenshots.
+    with tempfile.TemporaryDirectory(prefix="spatialdata-smoke-") as private:
+        os.environ.update(XDG_CONFIG_HOME=private, XDG_CACHE_HOME=private,
+                          MPLCONFIGDIR=f"{private}/mpl", NUMBA_CACHE_DIR=f"{private}/numba",
+                          NAPARI_CONFIG=f"{private}/settings.yaml")
+        main()
