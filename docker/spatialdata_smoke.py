@@ -12,10 +12,11 @@ import platform
 from pathlib import Path
 
 
-EXPECTED_VERSION = "0.9.0"
+EXPECTED_VERSION = "0.9.1"
 EXPECTED_GUI_VERSIONS = {
+    "pims": "0.7",
     "napari": "0.8.0",
-    "napari-spatialdata": "0.7.2",
+    "napari-spatialdata": "0.7.5",
     "spatialdata-io": "0.7.1",
     "spatialdata-plot": "0.4.1",
 }
@@ -60,12 +61,27 @@ def check_identity() -> None:
     import napari  # noqa: F401
     import napari_spatialdata  # noqa: F401
     import qtpy
-    import spatialdata_io  # noqa: F401
+    import spatialdata.io  # noqa: F401
+    import spatialdata_io
     import spatialdata_plot  # noqa: F401
 
     for package, expected in EXPECTED_GUI_VERSIONS.items():
         assert metadata.version(package) == expected, package
     assert qtpy.API_NAME == "PyQt6", qtpy.API_NAME
+    # Lazy IO exports can hide broken reader dependencies from pip check.
+    from PIL import Image
+    from spatialdata.transformations import get_transformation
+
+    with tempfile.TemporaryDirectory(prefix="spatialdata-io-") as work:
+        image = Path(work) / "rgb.png"
+        store = Path(work) / "test.zarr"
+        rgb = numpy.arange(5 * 11 * 3, dtype=numpy.uint8).reshape(5, 11, 3)
+        Image.fromarray(rgb).save(image)
+        spatialdata_io.generic_to_zarr(image, store, data_axes="yxc", coordinate_system="panel")
+        restored = spatialdata.SpatialData.read(store).images["rgb"]
+        assert restored.dims == ("c", "y", "x")
+        assert set(get_transformation(restored, get_all=True)) == {"panel"}
+        numpy.testing.assert_array_equal(restored.values, rgb.transpose(2, 0, 1))
     print(f"spatialdata={EXPECTED_VERSION}")
 
 
@@ -123,6 +139,9 @@ def check_operations(output: Path) -> None:
     source = pd.DataFrame({"item": [3, 2], "y": [0., 3.], "x": [1., 4.], "group": [8, 9]})
     parsed = sd.models.PointsModel.parse(source)
     assert list(parsed.columns) == list(source.columns)
+    labels = sd.models.Labels2DModel.parse(np.array([[0, 7], [7, 7]], dtype=np.uint16))
+    centers = sd.get_centroids(labels, return_area=True).compute()
+    assert centers.index.tolist() == [7] and centers.loc[7, "area"] == 3, centers
     extent = sd.get_extent(sdata, coordinate_system="global", exact=True)
     assert set(extent) == {"x", "y"}, extent
     queried = sd.bounding_box_query(
@@ -183,19 +202,55 @@ def check_gui_export(output: Path) -> None:
     interactive = Interactive(sdata=sdata, headless=True)
     viewer = napari.current_viewer()
     assert viewer is not None
-    viewer.title = "SpatialData GUI export smoke"
-    first_image = next(iter(sdata.images))
-    interactive.add_element(first_image, "global", view_element_system=True)
-    viewer.reset_view()
-    for _ in range(5):
+    worker = interactive._sdata_widget.worker_thread
+    try:
+        viewer.title = "SpatialData GUI export smoke"
+
+        def add_and_wait(name: str):
+            # Plugin loading is asynchronous. A second request can be dropped
+            # while the first layer is still loading.
+            import time
+            from qtpy.QtTest import QTest
+
+            interactive.add_element(name, "global", view_element_system=True)
+            deadline = time.monotonic() + 30
+            while time.monotonic() < deadline:
+                QTest.qWait(25)
+                layer = interactive.get_layer(name)
+                if layer is not None and not worker.isRunning():
+                    return layer
+            raise TimeoutError(f"Timed out loading {name}")
+
+        add_and_wait("blobs_image")
+        labels = add_and_wait("blobs_labels")
+        # Exercise the View panel's table lookup with the pinned AnnData version.
+        from napari_spatialdata._widgets import AListWidget
+        table = sdata.tables["table"]
+        (variables,) = [
+            w for w in QApplication.allWidgets()
+            if isinstance(w, AListWidget) and w._attr == "var" and w.count()
+        ]
+        for name in ("channel_0_sum", "channel_1_sum"):
+            variables._onAction((name,))
+            assert variables.model.color_by == name
+            expected = table.X[:, [table.var_names.get_loc(name)]].toarray().ravel()
+            observed = labels.features.set_index("index").loc[table.obs["instance_id"], name]
+            np.testing.assert_array_equal(observed.to_numpy(), expected)
+        viewer.reset_view()
+        for _ in range(5):
+            QApplication.processEvents()
+        screenshot = viewer.screenshot(canvas_only=False, flash=False)
+        assert screenshot.ndim == 3 and screenshot.shape[0] >= 400, screenshot.shape
+        assert screenshot.shape[1] >= 400, screenshot.shape
+        assert float(np.asarray(screenshot).std()) > 0
+        output.parent.mkdir(parents=True, exist_ok=True)
+        iio.imwrite(output, screenshot)
+    finally:
+        if worker.isRunning():
+            worker.requestInterruption()
+            worker.wait(5_000)
+        viewer.close()
         QApplication.processEvents()
-    screenshot = viewer.screenshot(canvas_only=False, flash=False)
-    assert screenshot.ndim == 3 and screenshot.shape[0] >= 400, screenshot.shape
-    assert screenshot.shape[1] >= 400, screenshot.shape
-    assert float(np.asarray(screenshot).std()) > 0
-    output.parent.mkdir(parents=True, exist_ok=True)
-    iio.imwrite(output, screenshot)
-    viewer.close()
     assert output.stat().st_size > 10_000
     print(output)
 

@@ -49,7 +49,7 @@ def emit(message):
 
 def arguments():
     p = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
-    p.add_argument('--title', default='SpatialData 0.9.0', help='napari window title')
+    p.add_argument('--title', default='SpatialData 0.9.1', help='napari window title')
     p.add_argument('--demo', action='store_true', help='open generated, offline sample data')
     p.add_argument('--auto-add-first', action='store_true', help='show the first image in the first store')
     p.add_argument('--port', type=int, default=5801, help='HTTP port, default 5801')

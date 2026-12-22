@@ -1,4 +1,4 @@
-# SpatialData 0.9.0 plus the official GUI, IO, and plotting dependency closure.
+# SpatialData 0.9.1 plus the official GUI, IO, and plotting dependency closure.
 # Use the same PyQt6 and Qt6 releases on both native Linux architectures.
 aiobotocore==3.9.0
 aiohappyeyeballs==2.7.1
@@ -87,7 +87,7 @@ napari==0.8.0
 napari-console==0.1.4
 napari-matplotlib==3.0.2
 napari-plugin-engine==0.2.1
-napari-spatialdata==0.7.2
+napari-spatialdata==0.7.5
 napari-svg==0.2.1
 narwhals==2.24.0
 natsort==8.4.0
@@ -109,7 +109,7 @@ pathlib_abc==0.5.2
 patsy==1.0.2
 pexpect==4.9.0
 pillow==12.3.0
-PIMS==0.6.0
+PIMS==0.7
 Pint==0.25.3
 platformdirs==4.11.2
 pooch==1.9.0
@@ -167,7 +167,7 @@ six==1.17.0
 slicerator==1.1.0
 sortedcontainers==2.4.0
 spatial_image==1.2.3
-spatialdata==0.9.0
+spatialdata==0.9.1
 spatialdata-io==0.7.1
 spatialdata-plot==0.4.1
 stack-data==0.6.3

@@ -1,13 +1,16 @@
-ARG SPATIALDATA_VERSION=0.9.0
-ARG SPATIALDATA_WHEEL_URL=https://files.pythonhosted.org/packages/aa/9c/e3dd674b9aa6057563dc22421bba567936d5fb80bc93b1c6995a96f49f2a/spatialdata-0.9.0-py3-none-any.whl
-ARG SPATIALDATA_WHEEL_SHA256=34ad035b4c5eae20aa8de69c5376aeea05672503d01c9ad6788b67556cf0ac57
-ARG SPATIALDATA_CONSTRAINTS_SHA256=2ff23c2ae95be5ad837fad93076c42a3ffe74639835e17dbc00898f05ebd93ee
+ARG SPATIALDATA_VERSION=0.9.1
+ARG SPATIALDATA_WHEEL_URL=https://files.pythonhosted.org/packages/00/c9/bca5893cba12440534dc99d099ad2b98b9079531715a69075420770de835/spatialdata-0.9.1-py3-none-any.whl
+ARG SPATIALDATA_WHEEL_SHA256=821df01e5183ed92e4ff6247dd8e8c99ef7337b0148568e7d3b47a3d745c4d8e
+ARG SPATIALDATA_CONSTRAINTS_SHA256=4af213cec3bed087a46d63b7b8e2168b57b2d4016a05a7f2dc5730d4246471af
+ARG PIMS_VERSION=0.7
+ARG PIMS_SOURCE_URL=https://files.pythonhosted.org/packages/b8/02/5bf3639f5b77e9b183011c08541c5039ba3d04f5316c70312b48a8e003a9/pims-0.7.tar.gz
+ARG PIMS_SOURCE_SHA256=55907a4c301256086d2aa4e34a5361b9109f24e375c2071e1117b9491e82946b
 ARG NAPARI_VERSION=0.8.0
 ARG NAPARI_WHEEL_URL=https://files.pythonhosted.org/packages/58/fd/15f846a84291dbd8d51c9c1f81bdf161e436821a8ad927988466261987f5/napari-0.8.0-py3-none-any.whl
 ARG NAPARI_WHEEL_SHA256=94d2d2acdac03fe4036e96fa72f0fb96623d7199e81bf3a3f5367f13ed8e8bc6
-ARG NAPARI_SPATIALDATA_VERSION=0.7.2
-ARG NAPARI_SPATIALDATA_WHEEL_URL=https://files.pythonhosted.org/packages/ff/20/4540041606153fa65f19a3a50626e1b8d31a0524856045096d3dc2695ac8/napari_spatialdata-0.7.2-py3-none-any.whl
-ARG NAPARI_SPATIALDATA_WHEEL_SHA256=34b6c746e08039ee2a1ead3b30e6dbfa9af16288730122caa174b303ee4a5304
+ARG NAPARI_SPATIALDATA_VERSION=0.7.5
+ARG NAPARI_SPATIALDATA_WHEEL_URL=https://files.pythonhosted.org/packages/36/83/ce29d1128b169cfbc6a7f5691409115fb61c00b2289547ac24dc3b671986/napari_spatialdata-0.7.5-py3-none-any.whl
+ARG NAPARI_SPATIALDATA_WHEEL_SHA256=b8cef2ec78f92ae277aea98809fa853f350f56df6c297ff07a46334b571fecc7
 ARG SPATIALDATA_IO_VERSION=0.7.1
 ARG SPATIALDATA_IO_WHEEL_URL=https://files.pythonhosted.org/packages/c9/81/6a081a0db19b9bde838cbed6d46f3e3e540da6673d6c50469287a3719775/spatialdata_io-0.7.1-py3-none-any.whl
 ARG SPATIALDATA_IO_WHEEL_SHA256=2627c09a9a59a62793696ee773a147e6425556190f700ff358f03227423b39f0
@@ -25,6 +28,8 @@ FROM debian:12-slim@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1
 ARG NOVNC_VERSION
 ARG NOVNC_SOURCE_SHA256
 
+# Debian security updates can change the packages resolved by apt.
+# Compare dpkg inventories on rebuild and use a matching snapshot if needed.
 RUN set -eux; \
     apt-get -o Acquire::Retries=5 update; \
     apt-get -o Acquire::Retries=5 install -y --no-install-recommends ca-certificates curl; \
@@ -60,6 +65,9 @@ ARG WEBSOCKIFY_WHEEL_URL
 ARG WEBSOCKIFY_WHEEL_SHA256
 ARG NOVNC_VERSION
 ARG NOVNC_SOURCE_SHA256
+ARG PIMS_VERSION
+ARG PIMS_SOURCE_URL
+ARG PIMS_SOURCE_SHA256
 ARG PIP_INDEX_URL=https://pypi.org/simple
 
 ENV PIP_DISABLE_PIP_VERSION_CHECK=1
@@ -75,12 +83,33 @@ ENV NUMBA_CACHE_DIR=/tmp/numba-cache
 ENV XDG_CACHE_HOME=/tmp/xdg-cache
 ENV PATH=/opt/spatialdata/bin:${PATH}
 
+# PyPI publishes PIMS 0.7 only as source. Keep build tooling outside
+# the runtime venv. If a file disappears, restore that exact archive
+# and compare the hashes below before rebuilding the pure Python wheel.
+RUN set -eux; \
+    python -m venv /tmp/pims-build; \
+    /tmp/pims-build/bin/python -m pip install --no-deps --only-binary=:all: \
+      'setuptools @ https://files.pythonhosted.org/packages/a9/38/7d7362e031bd6dc121e5081d8cb6aa6f6fedf2b67bf889962134c6da4705/setuptools-75.8.2-py3-none-any.whl#sha256=558e47c15f1811c1fa7adbd0096669bf76c1d3f433f58324df69f3f5ecac4e8f' \
+      'wheel @ https://files.pythonhosted.org/packages/0b/2c/87f3254fd8ffd29e4c02732eee68a83a1d3c346ae39bc6822dcbcb697f2b/wheel-0.45.1-py3-none-any.whl#sha256=708e7481cc80179af0e556bbf0cc00b8444c7321e2700b8d8580231d13017248'; \
+    /tmp/pims-build/bin/python -m pip download --no-deps --no-build-isolation -d /tmp \
+      "PIMS @ ${PIMS_SOURCE_URL}#sha256=${PIMS_SOURCE_SHA256}"; \
+    cd /tmp; \
+    echo "${PIMS_SOURCE_SHA256}  pims-${PIMS_VERSION}.tar.gz" | sha256sum -c -; \
+    tar -xOzf "pims-${PIMS_VERSION}.tar.gz" "pims-${PIMS_VERSION}/license.txt" > PIMS-LICENSE.txt; \
+    SOURCE_DATE_EPOCH=1718047242 /tmp/pims-build/bin/python -m pip wheel \
+      --no-index --no-build-isolation --no-deps -w /tmp/pims-wheel "pims-${PIMS_VERSION}.tar.gz"
+
 COPY docker/constraints.txt /tmp/spatialdata-constraints.txt
 
+# Primary wheels and the constraints file are hash checked. Transitive
+# wheels are version pinned. Check pip freeze and wheel metadata on rebuild
+# and recover the verified artifacts if an index entry disappears.
 RUN set -eux; \
     test "$(sha256sum /tmp/spatialdata-constraints.txt | cut -d ' ' -f 1)" = "${SPATIALDATA_CONSTRAINTS_SHA256}"; \
     python -m venv /opt/spatialdata; \
     python -m pip install 'pip==26.2.1'; \
+    python -m pip install --no-deps --no-index --only-binary=:all: \
+      --find-links /tmp/pims-wheel "PIMS==${PIMS_VERSION}"; \
     python -m pip install --only-binary=:all: \
       --constraint /tmp/spatialdata-constraints.txt \
       "spatialdata @ ${SPATIALDATA_WHEEL_URL}#sha256=${SPATIALDATA_WHEEL_SHA256}" \
@@ -91,14 +120,21 @@ RUN set -eux; \
       "websockify @ ${WEBSOCKIFY_WHEEL_URL}#sha256=${WEBSOCKIFY_WHEEL_SHA256}"; \
     python -m pip check; \
     mkdir -p /opt/spatialdata/share/doc/spatialdata /opt/spatialdata/share/testdata; \
+    install -m 0644 /tmp/PIMS-LICENSE.txt /opt/spatialdata/share/doc/spatialdata/; \
+    echo '56d1ab76eb2cd3289e9cfc06e34eb681c5a83ec33db70834619c368bbf3a4b7f  /opt/spatialdata/share/doc/spatialdata/PIMS-LICENSE.txt' | sha256sum -c -; \
+    echo 'b5e8ea06520d510a018dd702d52001cc0802afd8cb0be93e573c34ea34778c3e  /opt/spatialdata/lib/python3.12/site-packages/pims/process.py' | sha256sum -c -; \
     cp /tmp/spatialdata-constraints.txt /opt/spatialdata/share/doc/spatialdata/constraints.txt; \
     python -m pip freeze --all > /opt/spatialdata/share/doc/spatialdata/requirements.freeze.txt; \
     printf '%s\n' \
       "upstream_repo=https://github.com/scverse/spatialdata" \
-      "upstream_tag=${SPATIALDATA_VERSION}" \
+      "upstream_tag=v${SPATIALDATA_VERSION}" \
       "upstream_version=${SPATIALDATA_VERSION}" \
       "wheel_url=${SPATIALDATA_WHEEL_URL}" \
       "wheel_sha256=${SPATIALDATA_WHEEL_SHA256}" \
+      "pims_version=${PIMS_VERSION}" \
+      "pims_source_url=${PIMS_SOURCE_URL}" \
+      "pims_source_sha256=${PIMS_SOURCE_SHA256}" \
+      "pims_wheel_sha256=$(sha256sum /tmp/pims-wheel/*.whl | cut -d ' ' -f 1)" \
       "napari_version=${NAPARI_VERSION}" \
       "napari_wheel_url=${NAPARI_WHEEL_URL}" \
       "napari_wheel_sha256=${NAPARI_WHEEL_SHA256}" \
@@ -149,6 +185,8 @@ ENV QT_QPA_PLATFORM=xcb
 ENV QT_X11_NO_MITSHM=1
 ENV LIBGL_ALWAYS_SOFTWARE=1
 
+# Debian security updates can change the packages resolved by apt.
+# Compare dpkg inventories on rebuild and use a matching snapshot if needed.
 RUN set -eux; \
     runtime_tbb=''; \
     if [ "$(dpkg --print-architecture)" = 'amd64' ]; then \
@@ -217,6 +255,10 @@ COPY --chmod=0755 docker/spatialdata-gui /opt/spatialdata/bin/spatialdata-gui
 COPY --chmod=0755 docker/spatialdata_gui.py /opt/spatialdata/bin/spatialdata-gui-launcher
 COPY --chmod=0755 docker/spatialdata-gui-smoke /opt/spatialdata/bin/spatialdata-gui-smoke
 COPY --chmod=0644 docker/rfb-probe.py /opt/spatialdata/share/testdata/rfb-probe.py
+
+RUN command -v spatialdata && command -v spatialdata-gui \
+    && python -m spatialdata peek --help >/dev/null \
+    && python -m spatialdata_io generic --help >/dev/null
 
 EXPOSE 5801
 WORKDIR /work
