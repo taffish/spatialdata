@@ -1,56 +1,98 @@
-# spatialdata
+# SpatialData
 
-`spatialdata` packages the official SpatialData 0.9.1 ecosystem for TAFFISH:
-the core data framework, `spatialdata-io`, `spatialdata-plot`, and the
-`napari-spatialdata` graphical interface.
+Inspect the contents of local SpatialData Zarr stores and view image or annotation layers in napari.
 
-Package identity:
+> If you use TAFFISH in your research, please [cite the TAFFISH paper](https://doi.org/10.1093/bioinformatics/btag825).
 
-- name: `spatialdata`
-- command: `taf-spatialdata`
-- kind: `tool`
-- version: `0.9.1-r1`
-- image: `ghcr.io/taffish/spatialdata:0.9.1-r1`
-- platforms: native `linux/amd64` and `linux/arm64`
-- app license: Apache-2.0
-- upstream: [scverse/spatialdata 0.9.1](https://github.com/scverse/spatialdata/releases/tag/v0.9.1)
+**TAFFISH Tool** · `spatialdata` · `0.9.1-r1` · [Upstream](https://spatialdata.scverse.org/en/stable/) · [TAFFISH Hub](https://taffish.github.io/en/apps/spatialdata/0.9.1-r1/)
 
-## What This App Packages
+**[Installation](#installation) · [Data and Databases](#data-and-databases) · [Quick Start](#quick-start) · [Usage](#usage) · [Graphical Interface](#graphical-interface) · [Inputs and Outputs](#inputs-and-outputs) · [Citation](#license-and-citation)**
 
-SpatialData represents images, labels, points, shapes and associated tables in
-shared coordinate systems. In 0.9.1, `get_centroids(..., return_area=True)`
-adds area for shapes and labels, or volume for 3D labels, in the requested
-coordinate system. Points have no area. The release also changes multiscale
-label transforms, aggregation and table joins with no matching rows. Label
-rasterization now rejects values at or above `2**53` that could lose precision.
-Check label IDs and row counts when comparing runs. Keep original stores
-intact and write new output to a fresh v3 directory. Upstream has deprecated
-writing Zarr v2.
+## Installation
 
-## Scope
+New to TAFFISH? [Install TAFFISH](https://github.com/taffish/taffish-docs/blob/main/en/quick-start.en.md#install-taffish) and prepare a supported container backend first.
 
-Use the upstream module to inspect a store, Python to work with data and
-plots, or the managed desktop to explore local stores. The image includes
-the project's IO, plotting and napari extensions. There is no separate
-database requirement, Jupyter service, GPU stack or hosted data service.
-The wrapper does not change the upstream algorithms or store format.
+Container platforms: `linux/amd64`, `linux/arm64`.
 
-## Container Contents
+> **Before installation:** Check the [component and data terms](#license-and-citation) for this release. The packaging license does not replace those terms.
 
-- `python -m spatialdata`: core CLI, with the `peek` subcommand.
-- `spatialdata view`: a different CLI from napari-spatialdata. It expects a
-  native display. Use `--help`: here `-h` means **headless**, not help.
-- `spatialdata-gui`: managed napari desktop with Xvfb, Openbox, x11vnc,
-  noVNC 1.7.0 and Websockify 0.13.0. The internal launcher and probes are
-  for this service and its tests, not extra analysis commands.
-- Python 3.12, SpatialData 0.9.1, spatialdata-io 0.7.1, spatialdata-plot 0.4.1,
-  napari 0.8.0, napari-spatialdata 0.7.5 and PyQt6 6.7.1 / Qt 6.7.3.
-  See [constraints](docker/constraints.txt) and [build inputs](docker/Dockerfile).
+```sh
+taf update
+taf install spatialdata 0.9.1-r1
+```
+
+## Data and Databases
+
+<details>
+<summary>Resources, Databases, and Platform</summary>
+
+Native Linux amd64 and arm64. Local stores and `--demo` require neither a
+runtime download nor a reference database. Bring your own complete input
+and permissions. Network stores may need credentials, additional file system
+drivers and site approval. They are outside the managed desktop contract.
+Do not put credentials into the image or command line.
+
+To share an existing store, give users read/traverse permission on a
+versioned directory and mount that directory read-only. For example, if
+`/srv/data/v1/sample.zarr` exists, choose one:
+
+```sh
+TAFFISH_CONTAINER_BACKEND=docker TAFFISH_DOCKER_RUN_ARGS="-v /srv/data/v1:/shared:ro" \
+  taf-spatialdata python -m spatialdata peek /shared/sample.zarr images
+TAFFISH_CONTAINER_BACKEND=podman TAFFISH_PODMAN_RUN_ARGS="-v /srv/data/v1:/shared:ro" \
+  taf-spatialdata python -m spatialdata peek /shared/sample.zarr images
+TAFFISH_CONTAINER_BACKEND=apptainer TAFFISH_APPTAINER_RUN_ARGS="--bind /srv/data/v1:/shared:ro" \
+  taf-spatialdata python -m spatialdata peek /shared/sample.zarr images
+```
+
+#### Optional example data
+
+The upstream `spatialdata.datasets.cells(path="examples/0.9.1")` call can
+download [cells.zip](https://exampledata.scverse.org/spatialdata/cells.zip)
+(2,829,323 bytes, SHA-256
+`dc9613cb9e16fd2cd8d83f3a9586eeda4af5ba8ba366f1066efb51305820c5fb`).
+This is an optional example, not bundled data or a model. The registry
+credits a small region derived from the
+[10x Genomics Xenium Prime Cervical Cancer FFPE dataset](https://www.10xgenomics.com/datasets/xenium-prime-ffpe-human-cervical-cancer)
+under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Retain
+attribution and indicate changes when sharing it.
+
+Use a fresh writable project cache. With no explicit path, the downloader
+uses `pooch.os_cache("spatialdata")` inside the runtime. With the example
+path above, the ZIP and extracted `cells.zarr` live under `examples/0.9.1/spatialdata/cells/`. Missing or corrupt ZIPs
+may trigger network retries. Pre-seed the verified ZIP there for offline
+use. If extraction was interrupted or changed, start in a fresh directory
+with the verified ZIP; the loader need not repair existing extracted files.
+For site use, prepare once and share only the complete store as above;
+read the mounted path directly, not via a downloader in a read-only tree.
+The optional `raccoon()` uses SciPy's
+[face.dat](https://raw.githubusercontent.com/scipy/dataset-face/main/face.dat)
+(1,581,821 bytes, SHA-256
+`9d8b0b4d081313e2b485748c770472e5a95ed1738146883d84c7030493e82886`).
+Pre-seed that file in `pooch.os_cache("scipy-data")` inside the runtime.
+A missing or invalid file can trigger a download. Consult the
+[original image and reuse terms](https://pixnio.com/fauna-animals/raccoons/raccoon-procyon-lotor)
+before sharing. Neither download is necessary for the generated `blobs()`
+example.
+
+</details>
+
+## Quick Start
+
+Run in the project directory containing a complete local `sample.zarr` store. Give the explicit store path.
+
+```sh
+taf-spatialdata-v0.9.1-r1 python -m spatialdata peek sample.zarr
+```
+
+Check the printed path and group headings, and read both output streams for errors. A damaged store can still return exit status 0.
 
 ## Usage
 
-Once this release appears in your local TAFFISH index, install it with
-`taf install taf-spatialdata-v0.9.1-r1`. Use the versioned command
+Use `python -m spatialdata peek` without filters for a full overview, especially when checking tables in Zarr v3 stores.
+
+Install this release with
+`taf install spatialdata 0.9.1-r1`. Use the versioned command
 `taf-spatialdata-v0.9.1-r1` to select this exact release. The examples
 use `taf-spatialdata` with this release selected.
 
@@ -90,7 +132,7 @@ To supply a reviewed script on standard input, run
 `taf-spatialdata python - < example.py` in a fresh directory instead of
 running the same writer twice. The script controls all output paths.
 
-### Import ordinary images and geometry
+#### Import ordinary images and geometry
 
 Use an RGB PNG with rows, columns and channels in that order and a
 GeoJSON polygon. Run the first command with a new destination.
@@ -119,7 +161,7 @@ accepts only the three axes `c`, `y`, `x` in some order. Treat 3D,
 vendor-specific and experimental formats as separate workflows requiring
 independent validation.
 
-## Command Mode
+### Command Mode
 
 `-- --help` forwards help to the default module. A leading command name
 selects an executable, so use `python -m spatialdata peek`, not a bare
@@ -134,7 +176,8 @@ taf-spatialdata python -m spatialdata peek "'sample with spaces.zarr'"
 [The packaged interface](docs/interface.cwl) describes selected command
 forms. Use a reviewed script for additional Python APIs.
 
-## Backend Usage and Capability Matrix
+<details>
+<summary>Backend Usage and Capability Matrix</summary>
 
 Select one backend and one example at a time. The examples use **host port
 8765**, with HTTP on container port **5801** for Docker and Podman.
@@ -186,7 +229,7 @@ TAFFISH_DOCKER_RUN_ARGS="-p 127.0.0.1:8765:5801" \
     --auto-add-first -- "'sample with spaces.zarr'"
 ```
 
-### Connecting and stopping
+#### Connecting and stopping
 
 This is a live desktop, not an HTML report. Wait for `spatialdata-gui: ready;`,
 then open <http://127.0.0.1:8765/vnc.html?autoconnect=1&resize=scale>
@@ -257,7 +300,7 @@ with Viewer…** to include the controls. Save to a fresh PNG path under
 the mounted project. The dialog can start in a temporary home. On Linux,
 `/proc/self/cwd/preview.png` targets the current working directory.
 
-### Protect stores when annotating
+#### Protect stores when annotating
 
 Avoid **Annotation → Save** on writable originals in napari-spatialdata
 0.7.5. When a shape layer has an associated table on disk, changing only
@@ -274,7 +317,23 @@ table keys, edited values and links with the expected result. Recover
 missing data from a complete backup in a fresh location. A screenshot
 preserves only the visible view.
 
-## Inputs
+</details>
+
+### TAFFISH help
+
+```sh
+taf-spatialdata-v0.9.1-r1 --help
+```
+
+See [this release on TAFFISH Hub](https://taffish.github.io/en/apps/spatialdata/0.9.1-r1/) for the original help and, where available, structured guides, parameters and command previews.
+
+## Graphical Interface
+
+Use `spatialdata-gui` with `--demo` or open one read-only v3 store at a time. Check the source of each layer. Avoid **Annotation Save** on originals because it can delete data.
+
+## Inputs and Outputs
+
+### Inputs
 
 | Input | Meaning | Notes |
 | --- | --- | --- |
@@ -283,7 +342,7 @@ preserves only the visible view.
 | Python script | Trusted code in the mounted project | Set output paths explicitly. |
 | `--demo` | Generated offline data | Do not combine with store paths. |
 
-## Output Notes
+### Output Notes
 
 With no arguments or only `--`, the launcher runs the upstream module.
 It prints usage on stderr and exits 2. Use `taf-spatialdata -- --help` to
@@ -328,58 +387,73 @@ when configuration changes would matter.
 Scripts control their own writes. Choose a new output path and keep shared
 inputs read-only. Saving a screenshot writes a PNG of the visible view.
 
-## Resources, Databases, and Platform
+## Technical Details
 
-Native Linux amd64 and arm64. Local stores and `--demo` require neither a
-runtime download nor a reference database. Bring your own complete input
-and permissions. Network stores may need credentials, additional file system
-drivers and site approval. They are outside the managed desktop contract.
-Do not put credentials into the image or command line.
+Release: [v0.9.1-r1](https://github.com/taffish/spatialdata/tree/v0.9.1-r1) · [Package manifest](https://github.com/taffish/spatialdata/blob/1cc7e5e7ecc606b524bb23fb65f267331a2a9319/taffish.toml) · Image: `ghcr.io/taffish/spatialdata:0.9.1-r1`
 
-To share an existing store, give users read/traverse permission on a
-versioned directory and mount that directory read-only. For example, if
-`/srv/data/v1/sample.zarr` exists, choose one:
+<details>
+<summary>Package overview</summary>
 
-```sh
-TAFFISH_CONTAINER_BACKEND=docker TAFFISH_DOCKER_RUN_ARGS="-v /srv/data/v1:/shared:ro" \
-  taf-spatialdata python -m spatialdata peek /shared/sample.zarr images
-TAFFISH_CONTAINER_BACKEND=podman TAFFISH_PODMAN_RUN_ARGS="-v /srv/data/v1:/shared:ro" \
-  taf-spatialdata python -m spatialdata peek /shared/sample.zarr images
-TAFFISH_CONTAINER_BACKEND=apptainer TAFFISH_APPTAINER_RUN_ARGS="--bind /srv/data/v1:/shared:ro" \
-  taf-spatialdata python -m spatialdata peek /shared/sample.zarr images
-```
+`spatialdata` packages the official SpatialData 0.9.1 ecosystem for TAFFISH:
+the core data framework, `spatialdata-io`, `spatialdata-plot`, and the
+`napari-spatialdata` graphical interface.
 
-### Optional example data
+Package identity:
 
-The upstream `spatialdata.datasets.cells(path="examples/0.9.1")` call can
-download [cells.zip](https://exampledata.scverse.org/spatialdata/cells.zip)
-(2,829,323 bytes, SHA-256
-`dc9613cb9e16fd2cd8d83f3a9586eeda4af5ba8ba366f1066efb51305820c5fb`).
-This is an optional example, not bundled data or a model. The registry
-credits a small region derived from the
-[10x Genomics Xenium Prime Cervical Cancer FFPE dataset](https://www.10xgenomics.com/datasets/xenium-prime-ffpe-human-cervical-cancer)
-under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Retain
-attribution and indicate changes when sharing it.
+- name: `spatialdata`
+- command: `taf-spatialdata`
+- kind: `tool`
+- version: `0.9.1-r1`
+- image: `ghcr.io/taffish/spatialdata:0.9.1-r1`
+- platforms: native `linux/amd64` and `linux/arm64`
+- app license: Apache-2.0
+- upstream: [scverse/spatialdata 0.9.1](https://github.com/scverse/spatialdata/releases/tag/v0.9.1)
 
-Use a fresh writable project cache. With no explicit path, the downloader
-uses `pooch.os_cache("spatialdata")` inside the runtime. With the example
-path above, the ZIP and extracted `cells.zarr` live under `examples/0.9.1/spatialdata/cells/`. Missing or corrupt ZIPs
-may trigger network retries. Pre-seed the verified ZIP there for offline
-use. If extraction was interrupted or changed, start in a fresh directory
-with the verified ZIP; the loader need not repair existing extracted files.
-For site use, prepare once and share only the complete store as above;
-read the mounted path directly, not via a downloader in a read-only tree.
-The optional `raccoon()` uses SciPy's
-[face.dat](https://raw.githubusercontent.com/scipy/dataset-face/main/face.dat)
-(1,581,821 bytes, SHA-256
-`9d8b0b4d081313e2b485748c770472e5a95ed1738146883d84c7030493e82886`).
-Pre-seed that file in `pooch.os_cache("scipy-data")` inside the runtime.
-A missing or invalid file can trigger a download. Consult the
-[original image and reuse terms](https://pixnio.com/fauna-animals/raccoons/raccoon-procyon-lotor)
-before sharing. Neither download is necessary for the generated `blobs()`
-example.
+</details>
 
-## Boundaries
+<details>
+<summary>What This App Packages</summary>
+
+SpatialData represents images, labels, points, shapes and associated tables in
+shared coordinate systems. In 0.9.1, `get_centroids(..., return_area=True)`
+adds area for shapes and labels, or volume for 3D labels, in the requested
+coordinate system. Points have no area. The release also changes multiscale
+label transforms, aggregation and table joins with no matching rows. Label
+rasterization now rejects values at or above `2**53` that could lose precision.
+Check label IDs and row counts when comparing runs. Keep original stores
+intact and write new output to a fresh v3 directory. Upstream has deprecated
+writing Zarr v2.
+
+</details>
+
+<details>
+<summary>Scope</summary>
+
+Use the upstream module to inspect a store, Python to work with data and
+plots, or the managed desktop to explore local stores. The image includes
+the project's IO, plotting and napari extensions. There is no separate
+database requirement, Jupyter service, GPU stack or hosted data service.
+The wrapper does not change the upstream algorithms or store format.
+
+</details>
+
+<details>
+<summary>Container Contents</summary>
+
+- `python -m spatialdata`: core CLI, with the `peek` subcommand.
+- `spatialdata view`: a different CLI from napari-spatialdata. It expects a
+  native display. Use `--help`: here `-h` means **headless**, not help.
+- `spatialdata-gui`: managed napari desktop with Xvfb, Openbox, x11vnc,
+  noVNC 1.7.0 and Websockify 0.13.0. The internal launcher and probes are
+  for this service and its tests, not extra analysis commands.
+- Python 3.12, SpatialData 0.9.1, spatialdata-io 0.7.1, spatialdata-plot 0.4.1,
+  napari 0.8.0, napari-spatialdata 0.7.5 and PyQt6 6.7.1 / Qt 6.7.3.
+  See [constraints](docker/constraints.txt) and [build inputs](docker/Dockerfile).
+
+</details>
+
+<details>
+<summary>Boundaries</summary>
 
 The CPU image uses software OpenGL without a host display. Budget memory
 and temporary storage for lazy arrays and large renders. Most of the
@@ -389,55 +463,10 @@ placement and menus. Removing these components to make a CLI-only image
 would drop supported features. The runtime excludes compiler stages and
 package download caches. Distribution sizes depend on layer compression.
 
-## Troubleshooting
+</details>
 
-- **Missing or empty layer:** check `peek`, the selected coordinate system
-  and image name. For the managed viewer, supply a local v3 directory after
-  `--`; a root marker alone cannot prove a complete store.
-- **Cannot connect:** check the backend, mapping, SSH tunnel, printed URL
-  and whether the terminal reached ready. Use distinct HTTP, VNC and display
-  settings for concurrent sessions. Change `--startup-timeout` (1–300 s,
-  default 90) for a slow start. Inspect the printed component diagnostics;
-  session files can disappear with the container.
-- **Rootless Podman on Linux:** if `pasta` cannot open the network namespace,
-  try this per-run mapping when `slirp4netns` is installed:
-
-  ```sh
-  TAFFISH_PODMAN_RUN_ARGS="--network=slirp4netns -p 127.0.0.1:8765:5801" \
-    taf-spatialdata spatialdata-gui --host-port 8765 --demo
-  ```
-
-  Use a short private runtime path when creating an isolated test store.
-  Deep paths can exceed Unix socket limits before the launcher starts.
-  Changing the GUI timeout will not fix this. Keep existing stores intact.
-- **Read-only storage:** keep inputs read-only and provide writable work
-  and temporary directories. Direct Python/Qt programs may also need a
-  writable configuration and plotting cache. The desktop sets private ones.
-- **Stopping:** use the attached terminal. An attached interrupt returns
-  130 and termination via the runtime returns 143. Sending a signal only
-  to an outer shell PID is not the supported service-manager contract.
-
-### Running from source
-
-Short development commands such as `taf run -b docker -- python -m spatialdata peek --help`
-can be useful. With Core 0.13.0 and Docker on Linux x86-64, `taf run`
-buffered desktop startup messages. Ctrl-C returned 1. Check that the test
-container has stopped and the port is free. The 0.9.0-r1 README also warns that a container can
-keep running after interruption. For interactive work use the installed
-launcher. To test this checkout with its matching image or SIF available,
-build the local launcher and choose the command for your backend.
-
-```sh
-taf build
-TAFFISH_CONTAINER_BACKEND=docker TAFFISH_DOCKER_RUN_ARGS="-p 127.0.0.1:8765:5801" \
-  target/taf-spatialdata-v0.9.1-r1 spatialdata-gui --host-port 8765 --demo
-TAFFISH_CONTAINER_BACKEND=podman TAFFISH_PODMAN_RUN_ARGS="-p 127.0.0.1:8765:5801" \
-  target/taf-spatialdata-v0.9.1-r1 spatialdata-gui --host-port 8765 --demo
-TAFFISH_CONTAINER_BACKEND=apptainer \
-  target/taf-spatialdata-v0.9.1-r1 spatialdata-gui --bind-address 127.0.0.1 --port 8765 --demo
-```
-
-## Testing
+<details>
+<summary>Testing</summary>
 
 The direct smoke suite checks executable availability, runtime identity,
 upstream help, generic RGB PNG import, synthetic Zarr round trips,
@@ -472,7 +501,61 @@ session shutdown.
   showing startup messages before Ctrl-C. Neither left a running test service.
   Use the generated launcher for interactive work.
 
+</details>
+
+## Troubleshooting
+
+- **Missing or empty layer:** check `peek`, the selected coordinate system
+  and image name. For the managed viewer, supply a local v3 directory after
+  `--`; a root marker alone cannot prove a complete store.
+- **Cannot connect:** check the backend, mapping, SSH tunnel, printed URL
+  and whether the terminal reached ready. Use distinct HTTP, VNC and display
+  settings for concurrent sessions. Change `--startup-timeout` (1–300 s,
+  default 90) for a slow start. Inspect the printed component diagnostics;
+  session files can disappear with the container.
+- **Rootless Podman on Linux:** if `pasta` cannot open the network namespace,
+  try this per-run mapping when `slirp4netns` is installed:
+
+  ```sh
+  TAFFISH_PODMAN_RUN_ARGS="--network=slirp4netns -p 127.0.0.1:8765:5801" \
+    taf-spatialdata spatialdata-gui --host-port 8765 --demo
+  ```
+
+  Use a short private runtime path when creating an isolated test store.
+  Deep paths can exceed Unix socket limits before the launcher starts.
+  Changing the GUI timeout will not fix this. Keep existing stores intact.
+- **Read-only storage:** keep inputs read-only and provide writable work
+  and temporary directories. Direct Python/Qt programs may also need a
+  writable configuration and plotting cache. The desktop sets private ones.
+- **Stopping:** use the attached terminal. An attached interrupt returns
+  130 and termination via the runtime returns 143. Sending a signal only
+  to an outer shell PID is not the supported service-manager contract.
+
+#### Running from source
+
+Short development commands such as `taf run -b docker -- python -m spatialdata peek --help`
+can be useful. With Core 0.13.0 and Docker on Linux x86-64, `taf run`
+buffered desktop startup messages. Ctrl-C returned 1. Check that the test
+container has stopped and the port is free. The 0.9.0-r1 README also warns that a container can
+keep running after interruption. For interactive work use the installed
+launcher. To test this checkout with its matching image or SIF available,
+build the local launcher and choose the command for your backend.
+
+```sh
+taf build
+TAFFISH_CONTAINER_BACKEND=docker TAFFISH_DOCKER_RUN_ARGS="-p 127.0.0.1:8765:5801" \
+  target/taf-spatialdata-v0.9.1-r1 spatialdata-gui --host-port 8765 --demo
+TAFFISH_CONTAINER_BACKEND=podman TAFFISH_PODMAN_RUN_ARGS="-p 127.0.0.1:8765:5801" \
+  target/taf-spatialdata-v0.9.1-r1 spatialdata-gui --host-port 8765 --demo
+TAFFISH_CONTAINER_BACKEND=apptainer \
+  target/taf-spatialdata-v0.9.1-r1 spatialdata-gui --bind-address 127.0.0.1 --port 8765 --demo
+```
+
 ## License and Citation
+
+TAFFISH packaging: `Apache-2.0`.
+
+Upstream license information: BSD-3-Clause.
 
 The [Apache-2.0 license](LICENSE) applies to the TAFFISH packaging.
 SpatialData, spatialdata-io, spatialdata-plot, napari and napari-spatialdata
@@ -500,7 +583,7 @@ redistributed copies. Check the separate terms for the desktop components.
   and separately licensed parts. See the source, `LICENSE.txt` and `AUTHORS`
   in `/opt/noVNC`. Debian notices are under `/usr/share/doc`.
 
-### Building and replacing components
+#### Building and replacing components
 
 These are source locations for the upstream versions in the Linux image.
 Compare the source hashes with the supplier and keep the exact artifacts,
@@ -557,3 +640,7 @@ Upstream resources:
 - Napari plugin: <https://github.com/scverse/napari-spatialdata>
 - IO: <https://github.com/scverse/spatialdata-io>
 - plotting: <https://github.com/scverse/spatialdata-plot>
+
+### Citing TAFFISH
+
+Han K et al. [TAFFISH: shell-native command-level reproducibility for bioinformatics](https://doi.org/10.1093/bioinformatics/btag825). *Bioinformatics*. 2026;42(12):btag825.
