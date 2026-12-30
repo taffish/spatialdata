@@ -8,6 +8,20 @@ Inspect the contents of local SpatialData Zarr stores and view image or annotati
 
 **[Installation](#installation) · [Data and Databases](#data-and-databases) · [Quick Start](#quick-start) · [Usage](#usage) · [Graphical Interface](#graphical-interface) · [Inputs and Outputs](#inputs-and-outputs) · [Citation](#license-and-citation)**
 
+## What's Included
+
+**Python 3.12.16** includes SpatialData 0.9.1. Use `python -m spatialdata` for the command line or `python` before a script with `import spatialdata`. Give `spatialdata-gui` after the launcher for the napari browser desktop.
+
+| Purpose | Packages and versions |
+| --- | --- |
+| Storage and import | `spatialdata 0.9.1` · `spatialdata-io 0.7.1` · `anndata 0.13.2` · `zarr 3.3.0` · `xarray 2026.7.0` |
+| Visualization | `spatialdata-plot 0.4.1` · `napari 0.8.0` · `napari-spatialdata 0.7.5` · `matplotlib 3.11.1` |
+| Analysis | `scanpy 1.12.3` · `numpy 2.5.2` · `scipy 1.18.0` · `pandas 3.0.5` |
+
+Use `python -m spatialdata_io` for import. The separate `spatialdata view` command requires a native display. The browser GUI includes a demo. Annotation Save can delete the original table or shapes. Use copies and keep original inputs read-only.
+
+See the [version constraints for dependencies](docker/constraints.txt). The runtime includes `pip 26.2.1`. The `setuptools 84.0.0` entry is a build constraint only.
+
 ## Installation
 
 New to TAFFISH? [Install TAFFISH](https://github.com/taffish/taffish-docs/blob/main/en/quick-start.en.md#install-taffish) and prepare a supported container backend first.
