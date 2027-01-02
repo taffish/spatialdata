@@ -2,9 +2,14 @@
 
 Inspect the contents of local SpatialData Zarr stores and view image or annotation layers in napari.
 
-> If you use TAFFISH in your research, please [cite the TAFFISH paper](https://doi.org/10.1093/bioinformatics/btag825).
+SpatialData is developed by the [SpatialData project](https://spatialdata.scverse.org/en/stable/). [TAFFISH](https://taffish.com) maintains this package and its container images.
 
-**TAFFISH Tool** · `spatialdata` · `0.9.1-r1` · [Upstream](https://spatialdata.scverse.org/en/stable/) · [TAFFISH Hub](https://taffish.github.io/en/apps/spatialdata/0.9.1-r1/)
+> If you find TAFFISH useful in your research, please [cite our paper](https://doi.org/10.1093/bioinformatics/btag825).
+
+**TAFFISH Tool** · `spatialdata` · `0.9.1-r1`
+
+📖 **Usage guide** — Explore commands and parameters on [TAFFISH Hub](https://taffish.github.io/en/apps/spatialdata/0.9.1-r1/).\
+📦 **Container images** — Available on [Docker Hub](https://hub.docker.com/r/taffish/spatialdata) and [GHCR](https://github.com/taffish/spatialdata/pkgs/container/spatialdata).
 
 **[Installation](#installation) · [Data and Databases](#data-and-databases) · [Quick Start](#quick-start) · [Usage](#usage) · [Graphical Interface](#graphical-interface) · [Inputs and Outputs](#inputs-and-outputs) · [Citation](#license-and-citation)**
 
